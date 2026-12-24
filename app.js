@@ -1,0 +1,420 @@
+/* Trail Cue app: screens, GPS, voice, map, preview rides. Logic lives in core.js. */
+(function () {
+  'use strict';
+  const T = window.TrailCore;
+  const $ = id => document.getElementById(id);
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem('tc.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('tc.' + k, JSON.stringify(v)); return true; } catch (e) { toast('This phone is out of storage for saved trails.'); return false; } },
+    del(k) { try { localStorage.removeItem('tc.' + k); } catch (e) {} }
+  };
+
+  /* ---------------- state ---------------- */
+  const settings = Object.assign({ voice: 'on', units: 'imperial', far: 75, off: 30 }, LS.get('settings', {}));
+  let parsed = null, routeId = null, route = null, cues = [], guide = null;
+  let watchId = null, sim = null, wakeLock = null, muted = false, mapMode = 'track', lastEv = null, lastFix = null, trail = [];
+
+  /* ---------------- saved trails ---------------- */
+  function hashRoute(p) {
+    const a = p.track[0], b = p.track[p.track.length - 1];
+    const s = [p.track.length, a.lat.toFixed(5), a.lon.toFixed(5), b.lat.toFixed(5), b.lon.toFixed(5)].join(',');
+    let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    return 'r' + h.toString(36);
+  }
+  // keep the stored copy small: drop points less than 2 m apart
+  function compact(p) {
+    const t = [];
+    for (const q of p.track) {
+      const l = t[t.length - 1];
+      if (l && T.haversine(l, q) < 2) continue;
+      t.push({ lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6), ele: q.ele == null ? null : +q.ele.toFixed(1) });
+    }
+    const last = p.track[p.track.length - 1];
+    if (t[t.length - 1] !== last) t.push({ lat: +last.lat.toFixed(6), lon: +last.lon.toFixed(6), ele: null });
+    return { id: hashRoute(p), name: p.name, track: t, waypoints: p.waypoints.map(w => ({ lat: w.lat, lon: w.lon, name: w.name, desc: w.desc, type: w.type })) };
+  }
+  function savedList() { return LS.get('list', []); }
+  function saveTrail(p) {
+    const id = hashRoute(p);
+    const list = savedList().filter(x => x.id !== id);
+    list.unshift({ id, name: p.name, at: Date.now() });
+    while (list.length > 12) { const old = list.pop(); LS.del('trail.' + old.id); }
+    if (LS.set('trail.' + id, compact(p))) LS.set('list', list);
+    return id;
+  }
+  function renderSaved() {
+    const box = $('saved'); box.textContent = '';
+    for (const x of savedList()) {
+      if (x.id === routeId) continue;
+      const b = document.createElement('button'); b.className = 'btn ghost';
+      const n = document.createElement('b'); n.textContent = x.name;
+      const s = document.createElement('span'); s.textContent = new Date(x.at).toLocaleDateString();
+      b.append(n, s);
+      b.onclick = () => { const p = LS.get('trail.' + x.id, null); if (p) openParsed(p, false); };
+      box.append(b);
+    }
+  }
+
+  /* ---------------- loading ---------------- */
+  function showErr(m) { const e = $('loadErr'); e.textContent = m; e.hidden = !m; }
+  $('file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { try { const p = T.parseGpx(r.result); if (!p.name || p.name === 'Trail') p.name = f.name.replace(/\.gpx$/i, ''); openParsed(p, true); } catch (err) { showErr(err.message); } };
+    r.onerror = () => showErr('That file could not be read.');
+    r.readAsText(f);
+    e.target.value = '';
+  });
+  $('sample').onclick = () => {
+    fetch('samples/memorial-park-easy-loop.gpx').then(r => { if (!r.ok) throw new Error('The sample could not load.'); return r.text(); })
+      .then(x => openParsed(T.parseGpx(x), true)).catch(e => showErr(e.message));
+  };
+
+  function openParsed(p, save, quiet) {
+    showErr('');
+    parsed = p;
+    routeId = save ? saveTrail(p) : (p.id || hashRoute(p));
+    const pref = LS.get('pref.' + routeId, {});
+    $('dir').value = pref.dir || 'fwd';
+    $('sens').value = pref.sens || 'medium';
+    LS.set('last', routeId);
+    rebuild();
+    $('routeCard').hidden = false;
+    renderSaved();
+    if (!quiet) $('routeCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function cueKey() { return 'cues.' + routeId + '.' + $('dir').value; }
+  function rebuild() {
+    if (!parsed) return;
+    route = T.buildRoute(parsed, { reverse: $('dir').value === 'rev' });
+    const edited = LS.get(cueKey(), null);
+    cues = edited ? edited.filter(c => c.d >= 0 && c.d <= route.length + 1) : T.makeCues(route, parsed.waypoints, $('sens').value);
+    $('rName').textContent = parsed.name;
+    $('rStats').textContent = T.fmtDist(route.length, settings.units) + (T.isLoop(route) ? ' loop' : ' one way') + ' · ' + cues.length + ' cues' + (edited ? ' (edited)' : '');
+    $('cueCount').textContent = cues.length;
+    $('sens').disabled = !!edited;
+    drawPreview();
+  }
+  ['dir', 'sens'].forEach(id => $(id).addEventListener('change', () => { LS.set('pref.' + routeId, { dir: $('dir').value, sens: $('sens').value }); rebuild(); }));
+  $('delRoute').onclick = () => {
+    if (!routeId || !confirm('Remove this trail and its cues from this phone?')) return;
+    LS.del('trail.' + routeId); LS.del('cues.' + routeId + '.fwd'); LS.del('cues.' + routeId + '.rev'); LS.del('pref.' + routeId);
+    LS.set('list', savedList().filter(x => x.id !== routeId)); LS.del('last');
+    parsed = route = null; routeId = null; $('routeCard').hidden = true; renderSaved();
+  };
+  $('export').onclick = () => {
+    const blob = new Blob([T.toGpx(route, cues)], { type: 'application/gpx+xml' });
+    const name = (parsed.name || 'trail').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + ($('dir').value === 'rev' ? '-reversed' : '') + '.gpx';
+    const file = new File([blob], name, { type: 'application/gpx+xml' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: name }).catch(() => {});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  };
+
+  /* ---------------- settings ---------------- */
+  ['voice', 'units', 'far', 'off'].forEach(k => {
+    const el = $(k); el.value = String(settings[k]);
+    el.addEventListener('change', () => { settings[k] = (k === 'far' || k === 'off') ? +el.value : el.value; LS.set('settings', settings); if (route) rebuild(); if (guide) guide.setOptions(gOpts()); });
+  });
+  const gOpts = () => ({ units: settings.units, farM: settings.far, offRoute: settings.off });
+  $('testVoice').onclick = () => { unlockSpeech(); say('Turn left onto Aqua in 250 feet.', 2, true); };
+
+  /* ---------------- voice ---------------- */
+  let voiceObj = null, speechOk = 'speechSynthesis' in window;
+  function pickVoice() {
+    if (!speechOk) return;
+    const vs = speechSynthesis.getVoices();
+    voiceObj = vs.find(v => /en-US/i.test(v.lang) && /Samantha|Ava|Allison|Google US/i.test(v.name)) || vs.find(v => /^en[-_]US/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null;
+  }
+  if (speechOk) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  function unlockSpeech() { if (speechOk) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } }
+  let speakingPri = -1;
+  function say(text, pri, force) {
+    if (!speechOk || (!force && (settings.voice === 'off' || muted))) return;
+    if (speechSynthesis.speaking && pri < speakingPri) return; // don't cut off something more important
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    if (voiceObj) u.voice = voiceObj;
+    u.lang = (voiceObj && voiceObj.lang) || 'en-US';
+    u.rate = 1.02; u.volume = 1;
+    speakingPri = pri;
+    u.onend = () => { speakingPri = -1; };
+    speechSynthesis.speak(u);
+  }
+
+  /* ---------------- screens ---------------- */
+  function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0); }
+  let toastT;
+  function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
+
+  /* ---------------- ride ---------------- */
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch (e) { wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (watchId != null || sim) && !wakeLock) keepAwake();
+    if (document.visibilityState === 'visible') wakeLock = wakeLock && !wakeLock.released ? wakeLock : null;
+  });
+
+  function beginRide(simulated) {
+    if (!route) return;
+    unlockSpeech();
+    guide = new T.Guide(route, cues, gOpts());
+    lastEv = null; lastFix = null; trail = [];
+    $('simCtl').hidden = !simulated;
+    $('banner').hidden = true;
+    $('cueBox').classList.remove('now');
+    setCue('•', simulated ? 'Preview' : 'Finding GPS…', simulated ? 'Riding the trail for you' : 'Allow location if asked', '');
+    show('ride');
+    sizeMap();
+    keepAwake();
+    if (simulated) startSim();
+    else startGps();
+  }
+  $('start').onclick = () => beginRide(false);
+  $('sim').onclick = () => beginRide(true);
+  $('stop').onclick = () => endRide();
+  $('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute'; if (muted && speechOk) speechSynthesis.cancel(); };
+
+  function endRide() {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    if (sim) { clearInterval(sim.timer); sim = null; }
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    if (speechOk) speechSynthesis.cancel();
+    show('setup');
+  }
+
+  function startGps() {
+    if (!('geolocation' in navigator)) { banner('This browser has no GPS access.', 'bad'); return; }
+    if (!window.isSecureContext) { banner('GPS needs the https:// address of this page.', 'bad'); return; }
+    watchId = navigator.geolocation.watchPosition(pos => {
+      onFix({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, speed: pos.coords.speed, t: pos.timestamp || Date.now() });
+    }, err => {
+      if (err.code === 1) banner('Location is blocked. On iPhone: Settings › Privacy & Security › Location Services › Safari Websites › While Using, with Precise Location on. Then reload.', 'bad');
+      else banner('Waiting for GPS… (' + (err.message || 'no signal') + ')', 'warn');
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+  }
+
+  /* preview ride: a fake rider moves along the trail with GPS-like wobble */
+  const SIM_SPEEDS = [1, 4, 10];
+  function startSim() {
+    sim = { d: 0, k: 0, wander: false, wanderOff: 0, t: Date.now(), speed: 3.6 }; // 3.6 m/s, about 8 mph
+    $('simSpeed').textContent = 'Speed ×' + SIM_SPEEDS[sim.k];
+    $('simWander').textContent = 'Wander off';
+    sim.timer = setInterval(simTick, 1000);
+    simTick();
+  }
+  function simTick() {
+    if (!sim) return;
+    const mult = SIM_SPEEDS[sim.k];
+    sim.d = Math.min(route.length, sim.d + sim.speed * mult);
+    sim.t += 1000 * mult;
+    sim.wanderOff = sim.wander ? Math.min(60, sim.wanderOff + 6 * mult) : Math.max(0, sim.wanderOff - 10 * mult);
+    let p = route.xyAt(sim.d);
+    if (sim.wanderOff) { const b = route.bearingAt(sim.d) * Math.PI / 180; p = { x: p.x + Math.cos(b) * sim.wanderOff, y: p.y - Math.sin(b) * sim.wanderOff }; }
+    const ll = route.toLL(p.x + (Math.random() - .5) * 5, p.y + (Math.random() - .5) * 5);
+    onFix({ lat: ll.lat, lon: ll.lon, accuracy: 5, speed: sim.speed, t: sim.t });
+    if (sim.d >= route.length) { clearInterval(sim.timer); sim.timer = null; }
+  }
+  $('simSpeed').onclick = () => { if (!sim) return; sim.k = (sim.k + 1) % SIM_SPEEDS.length; $('simSpeed').textContent = 'Speed ×' + SIM_SPEEDS[sim.k]; };
+  $('simWander').onclick = () => { if (!sim) return; sim.wander = !sim.wander; $('simWander').textContent = sim.wander ? 'Go back' : 'Wander off'; };
+
+  function onFix(fix) {
+    if (!guide) return;
+    lastFix = fix;
+    const ev = guide.update(fix);
+    lastEv = ev;
+    if (!fix.accuracy || fix.accuracy <= 50) { trail.push(route.toXY(fix.lat, fix.lon)); if (trail.length > 400) trail.shift(); }
+    for (const s of ev.say) say(s.text, s.pri);
+    render(ev, fix);
+  }
+
+  function setCue(arrow, dist, what, note) { $('cArrow').textContent = arrow; $('cDist').textContent = dist; $('cText').textContent = what; $('cNote').textContent = note || ''; }
+  function banner(text, kind) { const b = $('banner'); b.textContent = text; b.className = 'banner' + (kind === 'warn' ? ' warn' : ''); b.hidden = !text; }
+
+  function render(ev, fix) {
+    const u = settings.units;
+    if (ev.state === 'weak' && ev.s == null) { setCue('•', 'Weak GPS', 'Accuracy ' + T.fmtDist(fix.accuracy, u) + '. Wait in the open.', ''); }
+    if (ev.state === 'off') banner('Off route. The trail is ' + T.fmtDist(ev.cross || 0, u) + ' ' + (ev.offDir || 'away') + '.', 'bad');
+    else if (ev.state === 'wrong') banner('You are riding the route backward.', 'warn');
+    else if (ev.state === 'weak') banner('Weak GPS signal (' + T.fmtDist(fix.accuracy, u) + ')', 'warn');
+    else if (ev.s == null && ev.cross != null) banner('You are ' + T.fmtDist(ev.cross, u) + ' from the trail. Head to it to start.', 'warn');
+    else banner('');
+
+    if (ev.s != null) {
+      const n = ev.next;
+      if (ev.finished && (!n || n.kind === 'finish')) { setCue('✓', T.isLoop(route) ? 'Loop done' : 'Done', T.fmtDist(route.length, u) + ' ridden', ''); $('cueBox').classList.add('now'); }
+      else if (n) {
+        const K = T.KINDS[n.kind] || T.KINDS.note;
+        const close = ev.nextDist <= settings.far * 0.34;
+        setCue(K.arrow, close ? 'Now' : T.fmtDist(ev.nextDist, u), n.text, n.note);
+        $('cueBox').classList.toggle('now', close);
+      }
+      $('sDone').textContent = T.fmtDist(ev.s, u);
+      $('sLeft').textContent = T.fmtDist(ev.remaining, u);
+    }
+    const sp = fix.speed != null && fix.speed >= 0 ? fix.speed : null;
+    $('sSpeed').textContent = sp == null ? '–' : u === 'metric' ? (sp * 3.6).toFixed(0) : (sp * 2.23694).toFixed(0);
+    $('sSpeedU').textContent = u === 'metric' ? 'km/h' : 'mph';
+    $('sGps').textContent = fix.accuracy == null ? '–' : '±' + T.fmtDist(fix.accuracy, u).replace(' ', '');
+    drawMap();
+  }
+
+  /* ---------------- maps ---------------- */
+  const CUE_COL = k => /caution/.test(k) ? '#f2c230' : /note/.test(k) ? '#7fb8ff' : k === 'finish' || k === 'start' ? '#2fb35a' : '#ff7a1a';
+  function prep(cv) {
+    const r = cv.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr));
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { g, w: r.width, h: r.height };
+  }
+  function drawPreview() {
+    const cv = $('preview'); if (!route || $('routeCard').hidden && !route) return;
+    requestAnimationFrame(() => {
+      const { g, w, h } = prep(cv);
+      const xs = route.pts.map(p => p.x), ys = route.pts.map(p => p.y);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const sc = Math.min((w - 30) / ((maxX - minX) || 1), (h - 30) / ((maxY - minY) || 1));
+      const ox = (w - (maxX - minX) * sc) / 2, oy = (h - (maxY - minY) * sc) / 2;
+      const X = p => ox + (p.x - minX) * sc, Y = p => h - (oy + (p.y - minY) * sc);
+      g.clearRect(0, 0, w, h);
+      g.lineJoin = g.lineCap = 'round';
+      g.strokeStyle = '#ff7a1a'; g.lineWidth = 3; g.beginPath();
+      route.pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.stroke();
+      // direction arrows every ~15% of the length
+      g.fillStyle = '#ffd2b0';
+      for (let f = 0.08; f < 1; f += 0.16) arrowAt(g, route.xyAt(route.length * f), route.bearingAt(route.length * f, 15), X, Y, 7, 0);
+      for (const c of cues) { const p = route.xyAt(c.d); dot(g, X(p), Y(p), 5, CUE_COL(c.kind)); }
+      const s = route.pts[0]; dot(g, X(s), Y(s), 8, '#2fb35a');
+      g.fillStyle = '#a8b9ad'; g.font = '12px -apple-system,sans-serif'; g.fillText('N ↑', 8, 16);
+    });
+  }
+  function dot(g, x, y, r, c) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#0b130e'; g.stroke(); }
+  function arrowAt(g, p, bearing, X, Y, size, rot) {
+    const a = (bearing - (rot || 0)) * Math.PI / 180, x = X(p), y = Y(p);
+    g.save(); g.translate(x, y); g.rotate(a);
+    g.beginPath(); g.moveTo(0, -size); g.lineTo(size * .75, size * .7); g.lineTo(0, size * .3); g.lineTo(-size * .75, size * .7); g.closePath(); g.fill();
+    g.restore();
+  }
+
+  let mapCtx = null;
+  function sizeMap() { mapCtx = prep($('map')); drawMap(); }
+  window.addEventListener('resize', () => { if ($('ride').classList.contains('on')) sizeMap(); else drawPreview(); });
+  $('mapMode').onclick = () => { mapMode = mapMode === 'track' ? 'whole' : 'track'; $('mapMode').textContent = mapMode === 'track' ? 'Track up' : 'Whole trail'; drawMap(); };
+
+  function drawMap() {
+    if (!mapCtx || !route) return;
+    const { g, w, h } = mapCtx;
+    g.clearRect(0, 0, w, h);
+    const ev = lastEv, s = ev && ev.s != null ? ev.s : null;
+    const me = lastFix ? route.toXY(lastFix.lat, lastFix.lon) : null;
+    let X, Y, rot = 0;
+    if (mapMode === 'track' && (me || s != null)) {
+      const c = me || route.xyAt(s);
+      rot = s != null ? route.bearingAt(s, 20) : 0;
+      const sc = Math.min(w, h) / 220; // about 220 m across
+      const cx = w / 2, cy = h * 0.66, ra = -rot * Math.PI / 180;
+      const cos = Math.cos(ra), sin = Math.sin(ra);
+      X = p => cx + ((p.x - c.x) * cos - (p.y - c.y) * sin) * sc;
+      Y = p => cy - ((p.x - c.x) * sin + (p.y - c.y) * cos) * sc;
+    } else {
+      const xs = route.pts.map(p => p.x), ys = route.pts.map(p => p.y);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const sc = Math.min((w - 40) / ((maxX - minX) || 1), (h - 40) / ((maxY - minY) || 1));
+      const ox = (w - (maxX - minX) * sc) / 2, oy = (h - (maxY - minY) * sc) / 2;
+      X = p => ox + (p.x - minX) * sc; Y = p => h - (oy + (p.y - minY) * sc);
+    }
+    g.lineJoin = g.lineCap = 'round';
+    const line = (from, to, col, wd) => {
+      g.strokeStyle = col; g.lineWidth = wd; g.beginPath();
+      let first = true;
+      for (const p of route.pts) { if (p.d < from || p.d > to) continue; first ? g.moveTo(X(p), Y(p)) : g.lineTo(X(p), Y(p)); first = false; }
+      g.stroke();
+    };
+    line(0, route.length, '#3c5a47', 7);
+    if (s != null) { line(0, s, '#56705f', 4); line(s, s + 400, '#ff7a1a', 7); }
+    else line(0, route.length, '#c86a2a', 4);
+    // your recent GPS trail
+    if (trail.length > 1) { g.strokeStyle = '#7fb8ff88'; g.lineWidth = 2; g.beginPath(); trail.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.stroke(); }
+    for (const c of cues) {
+      if (c.passed) continue;
+      const p = route.xyAt(c.d); dot(g, X(p), Y(p), 9, CUE_COL(c.kind));
+      g.fillStyle = '#0b130e'; g.font = 'bold 12px -apple-system,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText((T.KINDS[c.kind] || T.KINDS.note).arrow, X(p), Y(p) + 1);
+    }
+    if (ev && ev.state === 'off' && me && guide.nearest) {
+      g.setLineDash([6, 6]); g.strokeStyle = '#e5483b'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(me), Y(me)); g.lineTo(X(guide.nearest), Y(guide.nearest)); g.stroke(); g.setLineDash([]);
+    }
+    if (me) {
+      if (lastFix.accuracy) { g.beginPath(); g.arc(X(me), Y(me), Math.max(6, lastFix.accuracy * (mapMode === 'track' ? Math.min(w, h) / 220 : 0.2)), 0, 7); g.fillStyle = '#7fb8ff22'; g.fill(); }
+      g.fillStyle = '#ffffff';
+      const hd = guide && guide.heading != null ? guide.heading : rot;
+      arrowAt(g, me, hd, X, Y, 13, mapMode === 'track' ? rot : 0);
+      g.strokeStyle = '#1366d6'; g.lineWidth = 2;
+    }
+  }
+
+  /* ---------------- marking spots ---------------- */
+  $('mark').onclick = () => { if (!guide || guide.s == null) { toast('Get on the trail first, then mark a spot.'); return; } $('sheet').hidden = false; };
+  $('sheetX').onclick = () => { $('sheet').hidden = true; };
+  document.querySelectorAll('#sheet .grid button').forEach(b => b.onclick = () => {
+    let text = b.dataset.t;
+    if (!text) { text = prompt('What should I say here?', ''); if (!text) return; }
+    const d = Math.max(0, guide.s);
+    const c = { d, kind: b.dataset.k, text, note: '', mine: true };
+    cues.push(c); cues.sort((a, x) => a.d - x.d);
+    guide.cues.push({ ...c, passed: true, saidFar: true, saidNear: true });
+    guide.cues.sort((a, x) => a.d - x.d);
+    LS.set(cueKey(), cues.map(stripCue));
+    $('cueCount').textContent = cues.length;
+    $('sheet').hidden = true;
+    toast('Saved. You will hear "' + text + '" here next time.');
+  });
+  const stripCue = c => ({ d: Math.round(c.d * 10) / 10, kind: c.kind, text: c.text, note: c.note || '', auto: !!c.auto, junction: !!c.junction, fromFile: !!c.fromFile, mine: !!c.mine });
+
+  /* ---------------- cue editor ---------------- */
+  $('edit').onclick = () => { renderEditor(); show('editor'); };
+  $('edBack').onclick = () => { rebuild(); show('setup'); };
+  $('edReset').onclick = () => { if (!confirm('Throw away your cue changes for this trail and go back to the automatic cues?')) return; LS.del(cueKey()); rebuild(); renderEditor(); };
+  $('edAdd').onclick = () => {
+    const u = settings.units;
+    const val = prompt('How far from the start? (' + (u === 'metric' ? 'meters' : 'miles, for example 0.75') + ')', '');
+    if (val == null || val === '' || isNaN(+val)) return;
+    const d = u === 'metric' ? +val : +val * 1609.344;
+    if (d < 0 || d > route.length) { toast('That is past the end of the trail.'); return; }
+    cues.push({ d, kind: 'note', text: 'Note', note: '', mine: true });
+    saveEdits(); renderEditor();
+  };
+  function saveEdits() { cues.sort((a, b) => a.d - b.d); LS.set(cueKey(), cues.map(stripCue)); $('cueCount').textContent = cues.length; }
+  function renderEditor() {
+    const box = $('edList'); box.textContent = '';
+    const u = settings.units;
+    cues.forEach((c, i) => {
+      const row = document.createElement('div'); row.className = 'ed' + (c.auto ? ' auto' : '');
+      const at = document.createElement('small'); at.textContent = T.fmtDist(c.d, u) + (c.auto ? ' · auto' : c.fromFile ? ' · from file' : c.mine ? ' · yours' : '');
+      const kind = document.createElement('select');
+      Object.keys(T.KINDS).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = T.KINDS[k].arrow + '  ' + T.KINDS[k].word; kind.append(o); });
+      kind.value = c.kind;
+      const text = document.createElement('input'); text.type = 'text'; text.value = c.text; text.className = 'full'; text.setAttribute('aria-label', 'What to say');
+      const note = document.createElement('input'); note.type = 'text'; note.value = c.note || ''; note.placeholder = 'Note shown on screen (optional)'; note.className = 'full';
+      const tools = document.createElement('div'); tools.className = 'tools';
+      const mk = (label, fn) => { const b = document.createElement('button'); b.className = 'btn small ghost'; b.textContent = label; b.onclick = fn; tools.append(b); };
+      const step = u === 'metric' ? 10 : 30 * T.FT;
+      mk('◀ ' + (u === 'metric' ? '10 m' : '30 ft') + ' earlier', () => { c.d = Math.max(0, c.d - step); saveEdits(); renderEditor(); });
+      mk('later ▶', () => { c.d = Math.min(route.length, c.d + step); saveEdits(); renderEditor(); });
+      mk('Delete', () => { cues.splice(i, 1); saveEdits(); renderEditor(); });
+      kind.onchange = () => { const oldDefault = T.KINDS[c.kind].word; c.kind = kind.value; if (!text.value || text.value === oldDefault || /^(Turn|Bear|Sharp|Keep|Make a)/.test(text.value) && c.auto) { c.text = T.KINDS[c.kind].word; text.value = c.text; } c.auto = false; saveEdits(); at.textContent = T.fmtDist(c.d, u); row.classList.remove('auto'); };
+      text.onchange = () => { c.text = text.value.trim() || T.KINDS[c.kind].word; c.auto = false; saveEdits(); row.classList.remove('auto'); };
+      note.onchange = () => { c.note = note.value.trim(); saveEdits(); };
+      row.append(at, kind, text, note, tools);
+      box.append(row);
+    });
+  }
+
+  /* ---------------- start up ---------------- */
+  renderSaved();
+  const last = LS.get('last', null);
+  if (last) { const p = LS.get('trail.' + last, null); if (p) openParsed(p, false, true); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

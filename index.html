@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1a14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trail Cue">
+<title>Trail Cue</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ============ SETUP ============ -->
+<main id="setup" class="screen on">
+  <header class="top">
+    <h1>Trail Cue</h1>
+    <p>Load a trail's GPX file. Your phone's GPS follows you along it and calls out the turns.</p>
+  </header>
+
+  <section class="card">
+    <h2>Trail</h2>
+    <div class="row wrap">
+      <label class="btn primary file">Open a GPX file<input id="file" type="file"></label>
+      <button id="sample" class="btn">Memorial Park sample</button>
+    </div>
+    <div id="saved" class="saved"></div>
+    <p id="loadErr" class="err" hidden></p>
+  </section>
+
+  <section id="routeCard" class="card" hidden>
+    <div class="routeHead">
+      <div>
+        <h2 id="rName">Trail</h2>
+        <p id="rStats" class="muted"></p>
+      </div>
+      <button id="delRoute" class="btn small ghost" title="Remove from this phone">Remove</button>
+    </div>
+    <canvas id="preview" class="preview" aria-label="Map of the trail"></canvas>
+    <div class="opts">
+      <label class="opt"><span>Direction</span>
+        <select id="dir"><option value="fwd">As recorded</option><option value="rev">Reversed</option></select></label>
+      <label class="opt"><span>Automatic turn cues</span>
+        <select id="sens"><option value="off">Off</option><option value="low">Big turns only</option><option value="medium" selected>Normal</option><option value="high">Every bend</option></select></label>
+    </div>
+    <div class="row wrap">
+      <button id="start" class="btn go">Start ride</button>
+      <button id="sim" class="btn">Preview ride</button>
+      <button id="edit" class="btn">Cues (<span id="cueCount">0</span>)</button>
+      <button id="export" class="btn ghost">Save GPX with cues</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <div class="opts">
+      <label class="opt"><span>Voice</span>
+        <select id="voice"><option value="on">On</option><option value="off">Off</option></select></label>
+      <label class="opt"><span>Units</span>
+        <select id="units"><option value="imperial">Feet and miles</option><option value="metric">Meters and km</option></select></label>
+      <label class="opt"><span>First warning</span>
+        <select id="far"><option value="50">150 ft / 50 m</option><option value="75" selected>250 ft / 75 m</option><option value="120">400 ft / 120 m</option></select></label>
+      <label class="opt"><span>Off-route warning past</span>
+        <select id="off"><option value="20">65 ft / 20 m</option><option value="30" selected>100 ft / 30 m</option><option value="45">150 ft / 45 m</option></select></label>
+    </div>
+    <button id="testVoice" class="btn small">Test voice</button>
+  </section>
+
+  <section class="card help">
+    <h2>On the trail</h2>
+    <ul>
+      <li>Tap <b>Start ride</b> and allow location. Keep the screen on: Safari stops GPS when the phone locks. The app asks the phone to stay awake, and you can also set Auto-Lock to Never in Settings for the ride.</li>
+      <li>Turn the volume up. The voice speaks each turn twice: a warning ahead, then when you reach it.</li>
+      <li>Tap <b>Mark</b> during a ride to save a spot (roots, a fork, a steep drop). It becomes a cue next time.</li>
+      <li>Use <b>Cues</b> to rename, move or delete cues for any trail. Changes stay on this phone.</li>
+      <li>Get a GPX from Strava (an activity or route, Export GPX on strava.com), Trailforks or AllTrails, then save it to Files and open it here.</li>
+    </ul>
+    <p class="muted small">Trail lines from a GPX are only as good as the recording. Watch the trail, not the screen.</p>
+  </section>
+</main>
+
+<!-- ============ RIDE ============ -->
+<main id="ride" class="screen">
+  <div id="cueBox" class="cue">
+    <div id="cArrow" class="arrow">•</div>
+    <div class="cueText">
+      <div id="cDist" class="dist">Finding GPS…</div>
+      <div id="cText" class="what"></div>
+      <div id="cNote" class="note"></div>
+    </div>
+  </div>
+  <div id="banner" class="banner" hidden></div>
+  <div class="mapWrap">
+    <canvas id="map" aria-label="Map around you"></canvas>
+    <button id="mapMode" class="chip">Track up</button>
+    <div id="simCtl" class="simCtl" hidden>
+      <button id="simSpeed" class="chip">Speed ×1</button>
+      <button id="simWander" class="chip">Wander off</button>
+    </div>
+  </div>
+  <div class="stats">
+    <div><b id="sDone">0</b><span>ridden</span></div>
+    <div><b id="sLeft">0</b><span>to go</span></div>
+    <div><b id="sSpeed">0</b><span id="sSpeedU">mph</span></div>
+    <div><b id="sGps">–</b><span>GPS</span></div>
+  </div>
+  <div class="bar">
+    <button id="mark" class="btn">Mark</button>
+    <button id="mute" class="btn">Mute</button>
+    <button id="stop" class="btn danger">End ride</button>
+  </div>
+</main>
+
+<!-- ============ CUE EDITOR ============ -->
+<main id="editor" class="screen">
+  <header class="top slim">
+    <button id="edBack" class="btn small ghost">‹ Back</button>
+    <h1>Cues</h1>
+  </header>
+  <p class="muted pad">Distances are from the start in the direction you ride. Changes are saved on this phone for this trail and direction.</p>
+  <div id="edList" class="edList"></div>
+  <div class="row wrap pad">
+    <button id="edAdd" class="btn">Add cue</button>
+    <button id="edReset" class="btn ghost">Reset to automatic</button>
+  </div>
+</main>
+
+<!-- ============ MARK SHEET ============ -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheetIn">
+    <h3>Mark this spot</h3>
+    <div class="grid">
+      <button data-k="caution" data-t="Roots">Roots</button>
+      <button data-k="caution" data-t="Steep drop">Steep drop</button>
+      <button data-k="caution" data-t="Walk this part">Walk this</button>
+      <button data-k="keepleft" data-t="Keep left at the fork">Fork: keep left</button>
+      <button data-k="keepright" data-t="Keep right at the fork">Fork: keep right</button>
+      <button data-k="straight" data-t="Keep straight at the junction">Junction: straight</button>
+      <button data-k="left" data-t="Turn left">Turn left</button>
+      <button data-k="right" data-t="Turn right">Turn right</button>
+      <button data-k="note" data-t="">Other…</button>
+    </div>
+    <button id="sheetX" class="btn ghost wide">Cancel</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
