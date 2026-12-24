@@ -376,7 +376,8 @@
 
   Guide.prototype.cueSpeech = function (c, withDistance) {
     const u = this.o.units;
-    let words = c.text || KINDS[c.kind].word;
+    // notes in brackets, like "(likely)", are for the screen only
+    let words = (c.text || KINDS[c.kind].word).replace(/\s*\([^)]*\)/g, '').trim() || KINDS[c.kind].word;
     const i = this.cues.indexOf(c), n = this.cues[i + 1];
     if (n && n.d - c.d < 60 && TURN_KINDS.includes(n.kind) && TURN_KINDS.includes(c.kind) && !/then/i.test(words)) {
       words += ', then ' + (KINDS[n.kind].word.replace(/^Turn /, '').replace(/^Keep straight$/, 'straight').toLowerCase());
