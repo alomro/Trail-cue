@@ -53,12 +53,15 @@
       <button id="sim" class="btn">Preview ride</button>
       <button id="edit" class="btn">Cues (<span id="cueCount">0</span>)</button>
       <button id="export" class="btn ghost">Save GPX with cues</button>
+      <button id="saveMap" class="btn ghost">Save map for offline</button>
     </div>
   </section>
 
   <section class="card">
     <h2>Settings</h2>
     <div class="opts">
+      <label class="opt"><span>Map</span>
+        <select id="mapStyle"><option value="sat">Satellite</option><option value="plain">Plain</option></select></label>
       <label class="opt"><span>Voice</span>
         <select id="voice"><option value="on">On</option><option value="off">Off</option></select></label>
       <label class="opt"><span>Units</span>
@@ -78,6 +81,7 @@
       <li>Turn the volume up. The voice speaks each turn twice: a warning ahead, then when you reach it.</li>
       <li>Tap <b>Mark</b> during a ride to save a spot (roots, a fork, a steep drop). It becomes a cue next time.</li>
       <li>Use <b>Cues</b> to rename, move or delete cues for any trail. Changes stay on this phone.</li>
+      <li>The satellite map needs a signal. Tap <b>Save map for offline</b> at home on Wi-Fi to keep it for that trail. The trail line, cues and voice always work without a signal.</li>
       <li>Get a GPX from Strava (an activity or route, Export GPX on strava.com), Trailforks or AllTrails, then save it to Files and open it here.</li>
     </ul>
     <p class="muted small">Trail lines from a GPX are only as good as the recording. Watch the trail, not the screen.</p>

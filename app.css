@@ -17,7 +17,9 @@ p{margin:6px 0}
 .pad{padding:0 14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
 .row{display:flex;gap:10px}.wrap{flex-wrap:wrap}
-.btn{appearance:none;border:0;border-radius:12px;min-height:48px;padding:0 16px;font:600 17px/1 inherit;font-family:inherit;background:#26402f;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn{appearance:none;border:0;border-radius:12px;min-height:48px;padding:0 16px;font:600 17px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#26402f;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn:disabled{opacity:.6}
+.btn[hidden]{display:none}
 .btn:active{transform:scale(.98)}
 .btn.primary{background:var(--acc);color:#1b0d02}
 .btn.go{background:var(--go);color:#04140a;font-size:19px;padding:0 22px}
@@ -29,13 +31,13 @@ p{margin:6px 0}
 .file{position:relative;overflow:hidden}
 .file input{position:absolute;inset:0;opacity:0;font-size:100px;cursor:pointer}
 .saved{display:grid;gap:8px;margin-top:12px}
-.saved button{text-align:left;justify-content:space-between;width:100%;font-weight:500}
+.saved button{text-align:left;justify-content:space-between;width:100%;font-weight:500;gap:10px}
 .saved button span{color:var(--soft);font-size:14px}
 .routeHead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
-.preview{width:100%;height:240px;border-radius:12px;background:#0b130e;margin:10px 0;display:block}
+.preview{width:100%;height:300px;border-radius:12px;background:#0b130e;margin:10px 0;display:block}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0 14px}
 .opt{display:grid;gap:4px;font-size:14px;color:var(--soft)}
-select,input[type=text],input[type=number]{font:16px inherit;font-family:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0f1a14;color:var(--ink);padding:0 10px;width:100%}
+select,input[type=text],input[type=number]{font:16px -apple-system,BlinkMacSystemFont,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0f1a14;color:var(--ink);padding:0 10px;width:100%}
 .help ul{margin:0;padding-left:20px}.help li{margin:6px 0}
 
 /* ride */

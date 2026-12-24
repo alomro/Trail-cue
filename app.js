@@ -10,7 +10,7 @@
   };
 
   /* ---------------- state ---------------- */
-  const settings = Object.assign({ voice: 'on', units: 'imperial', far: 75, off: 30 }, LS.get('settings', {}));
+  const settings = Object.assign({ voice: 'on', units: 'imperial', far: 75, off: 30, mapStyle: 'sat' }, LS.get('settings', {}));
   let parsed = null, routeId = null, route = null, cues = [], guide = null;
   let watchId = null, sim = null, wakeLock = null, muted = false, mapMode = 'track', lastEv = null, lastFix = null, trail = [];
 
@@ -112,9 +112,9 @@
   };
 
   /* ---------------- settings ---------------- */
-  ['voice', 'units', 'far', 'off'].forEach(k => {
+  ['voice', 'units', 'far', 'off', 'mapStyle'].forEach(k => {
     const el = $(k); el.value = String(settings[k]);
-    el.addEventListener('change', () => { settings[k] = (k === 'far' || k === 'off') ? +el.value : el.value; LS.set('settings', settings); if (route) rebuild(); if (guide) guide.setOptions(gOpts()); });
+    el.addEventListener('change', () => { settings[k] = (k === 'far' || k === 'off') ? +el.value : el.value; LS.set('settings', settings); if (route) rebuild(); if (guide) guide.setOptions(gOpts()); $('saveMap').hidden = settings.mapStyle !== 'sat'; });
   });
   const gOpts = () => ({ units: settings.units, farM: settings.far, offRoute: settings.off });
   $('testVoice').onclick = () => { unlockSpeech(); say('Turn left onto Aqua in 250 feet.', 2, true); };
@@ -269,6 +269,99 @@
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { g, w: r.width, h: r.height };
   }
+  /* ---------------- satellite imagery ----------------
+     USGS The National Map orthoimagery (USDA NAIP), a free public-domain US government service. */
+  const TILE_HOST = 'https://basemap.nationalmap.gov';
+  const TILE_URL = (z, x, y) => TILE_HOST + '/arcgis/rest/services/USGSImageryOnly/MapServer/tile/' + z + '/' + y + '/' + x;
+  const ATTRIB = 'Imagery: USGS The National Map, USDA';
+  const tileCache = new Map();
+  let tileMaxZ = 18;
+  const lon2tx = (lon, z) => (lon + 180) / 360 * 2 ** z;
+  const lat2ty = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
+  const tx2lon = (x, z) => x / 2 ** z * 360 - 180;
+  const ty2lat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / 2 ** z; return Math.atan(Math.sinh(n)) * 180 / Math.PI; };
+  function getTile(z, x, y, onload) {
+    const k = z + '/' + x + '/' + y;
+    let t = tileCache.get(k);
+    if (!t) {
+      t = { img: new Image(), ok: false };
+      t.img.onload = () => { t.ok = true; onload(); };
+      // the service may not have the sharpest levels everywhere; stop asking for them after a miss while online
+      t.img.onerror = () => { if (z > 16 && navigator.onLine !== false && tileMaxZ >= z) { tileMaxZ = z - 1; onload(); } };
+      t.img.src = TILE_URL(z, x, y);
+      tileCache.set(k, t);
+      if (tileCache.size > 500) tileCache.delete(tileCache.keys().next().value);
+    }
+    return t;
+  }
+  // box: visible area in route metres; mpp: metres per screen pixel
+  function drawTiles(g, w, h, X, Y, box, mpp, redraw) {
+    if (settings.mapStyle !== 'sat' || !route) return;
+    const mid = route.toLL((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2);
+    const want = Math.log2(156543.03 * Math.cos(mid.lat * Math.PI / 180) / (mpp / 1.5));
+    const z0 = Math.max(3, Math.min(tileMaxZ, Math.ceil(want)));
+    const nw = route.toLL(box.minX, box.maxY), se = route.toLL(box.maxX, box.minY);
+    const levels = z0 > 13 ? [z0 - 2, z0] : [z0]; // a coarser layer first so gaps never show black
+    for (const z of levels) {
+      const x0 = Math.floor(lon2tx(nw.lon, z)), x1 = Math.floor(lon2tx(se.lon, z));
+      const y0 = Math.floor(lat2ty(nw.lat, z)), y1 = Math.floor(lat2ty(se.lat, z));
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 120) continue;
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        const t = getTile(z, x, y, redraw);
+        if (!t.ok) continue;
+        const p0 = route.toXY(ty2lat(y, z), tx2lon(x, z)), p1 = route.toXY(ty2lat(y, z), tx2lon(x + 1, z)), p2 = route.toXY(ty2lat(y + 1, z), tx2lon(x, z));
+        const ax = X(p0), ay = Y(p0);
+        g.save();
+        g.transform((X(p1) - ax) / 256, (Y(p1) - ay) / 256, (X(p2) - ax) / 256, (Y(p2) - ay) / 256, ax, ay);
+        g.drawImage(t.img, -0.4, -0.4, 256.8, 256.8);
+        g.restore();
+      }
+    }
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, w, h); // a little darker so the trail line stands out
+  }
+  function drawAttrib(g, w, h, bottom) {
+    if (settings.mapStyle !== 'sat') return;
+    g.font = '10px -apple-system,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom';
+    const tw = g.measureText(ATTRIB).width;
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(w - tw - 10, h - bottom - 16, tw + 10, 16);
+    g.fillStyle = '#e6ece7'; g.fillText(ATTRIB, w - 5, h - bottom - 3);
+    g.textAlign = 'start'; g.textBaseline = 'alphabetic';
+  }
+  let previewQueued = false, mapQueued = false;
+  const redrawPreview = () => { if (!previewQueued) { previewQueued = true; setTimeout(() => { previewQueued = false; drawPreview(); }, 120); } };
+  const redrawMap = () => { if (!mapQueued) { mapQueued = true; setTimeout(() => { mapQueued = false; drawMap(); }, 120); } };
+
+  // download the imagery around this trail so the map works without a signal
+  async function saveMapOffline() {
+    if (!route || !('caches' in window)) { toast('This browser cannot save the map.'); return; }
+    const btn = $('saveMap');
+    const xs = route.pts.map(p => p.x), ys = route.pts.map(p => p.y), m = 250;
+    const nw = route.toLL(Math.min(...xs) - m, Math.max(...ys) + m), se = route.toLL(Math.max(...xs) + m, Math.min(...ys) - m);
+    const urls = [];
+    for (let z = 12; z <= Math.min(18, tileMaxZ); z++) {
+      const x0 = Math.floor(lon2tx(nw.lon, z)), x1 = Math.floor(lon2tx(se.lon, z)), y0 = Math.floor(lat2ty(nw.lat, z)), y1 = Math.floor(lat2ty(se.lat, z));
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) + urls.length > 700) break;
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) urls.push(TILE_URL(z, x, y));
+    }
+    const cache = await caches.open('trail-cue-tiles');
+    let done = 0, saved = 0;
+    btn.disabled = true;
+    const one = async u => {
+      try {
+        if (!(await cache.match(u))) {
+          let r;
+          try { r = await fetch(u, { mode: 'cors' }); } catch (e) { r = await fetch(u, { mode: 'no-cors' }); }
+          if (r.ok || r.type === 'opaque') { await cache.put(u, r); saved++; }
+        } else saved++;
+      } catch (e) { /* skip this piece */ }
+      done++;
+      btn.textContent = 'Saving map… ' + Math.round(done / urls.length * 100) + '%';
+    };
+    for (let i = 0; i < urls.length; i += 6) await Promise.all(urls.slice(i, i + 6).map(one));
+    btn.disabled = false; btn.textContent = 'Save map for offline';
+    toast(saved ? 'Map saved on this phone. It will show without a signal.' : 'No signal. Try again where you have one.');
+  }
+
   function drawPreview() {
     const cv = $('preview'); if (!route || $('routeCard').hidden && !route) return;
     requestAnimationFrame(() => {
@@ -279,15 +372,19 @@
       const ox = (w - (maxX - minX) * sc) / 2, oy = (h - (maxY - minY) * sc) / 2;
       const X = p => ox + (p.x - minX) * sc, Y = p => h - (oy + (p.y - minY) * sc);
       g.clearRect(0, 0, w, h);
+      drawTiles(g, w, h, X, Y, { minX: minX - ox / sc, maxX: minX + (w - ox) / sc, minY: minY - oy / sc, maxY: minY + (h - oy) / sc }, 1 / sc, redrawPreview);
       g.lineJoin = g.lineCap = 'round';
-      g.strokeStyle = '#ff7a1a'; g.lineWidth = 3; g.beginPath();
-      route.pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.stroke();
+      const path = () => { g.beginPath(); route.pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); };
+      g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 6; path(); g.stroke();
+      g.strokeStyle = '#ff7a1a'; g.lineWidth = 3; path(); g.stroke();
       // direction arrows every ~15% of the length
       g.fillStyle = '#ffd2b0';
       for (let f = 0.08; f < 1; f += 0.16) arrowAt(g, route.xyAt(route.length * f), route.bearingAt(route.length * f, 15), X, Y, 7, 0);
       for (const c of cues) { const p = route.xyAt(c.d); dot(g, X(p), Y(p), 5, CUE_COL(c.kind)); }
       const s = route.pts[0]; dot(g, X(s), Y(s), 8, '#2fb35a');
-      g.fillStyle = '#a8b9ad'; g.font = '12px -apple-system,sans-serif'; g.fillText('N ↑', 8, 16);
+      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(4, 4, 34, 18);
+      g.fillStyle = '#e6ece7'; g.font = '12px -apple-system,sans-serif'; g.fillText('N ↑', 8, 17);
+      drawAttrib(g, w, h, 0);
     });
   }
   function dot(g, x, y, r, c) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#0b130e'; g.stroke(); }
@@ -309,7 +406,7 @@
     g.clearRect(0, 0, w, h);
     const ev = lastEv, s = ev && ev.s != null ? ev.s : null;
     const me = lastFix ? route.toXY(lastFix.lat, lastFix.lon) : null;
-    let X, Y, rot = 0;
+    let X, Y, rot = 0, box, mpp;
     if (mapMode === 'track' && (me || s != null)) {
       const c = me || route.xyAt(s);
       rot = s != null ? route.bearingAt(s, 20) : 0;
@@ -318,13 +415,17 @@
       const cos = Math.cos(ra), sin = Math.sin(ra);
       X = p => cx + ((p.x - c.x) * cos - (p.y - c.y) * sin) * sc;
       Y = p => cy - ((p.x - c.x) * sin + (p.y - c.y) * cos) * sc;
+      const r = Math.hypot(w, h) / sc;
+      box = { minX: c.x - r, maxX: c.x + r, minY: c.y - r, maxY: c.y + r }; mpp = 1 / sc;
     } else {
       const xs = route.pts.map(p => p.x), ys = route.pts.map(p => p.y);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
       const sc = Math.min((w - 40) / ((maxX - minX) || 1), (h - 40) / ((maxY - minY) || 1));
       const ox = (w - (maxX - minX) * sc) / 2, oy = (h - (maxY - minY) * sc) / 2;
       X = p => ox + (p.x - minX) * sc; Y = p => h - (oy + (p.y - minY) * sc);
+      box = { minX: minX - ox / sc, maxX: minX + (w - ox) / sc, minY: minY - oy / sc, maxY: minY + (h - oy) / sc }; mpp = 1 / sc;
     }
+    drawTiles(g, w, h, X, Y, box, mpp, redrawMap);
     g.lineJoin = g.lineCap = 'round';
     const line = (from, to, col, wd) => {
       g.strokeStyle = col; g.lineWidth = wd; g.beginPath();
@@ -332,8 +433,9 @@
       for (const p of route.pts) { if (p.d < from || p.d > to) continue; first ? g.moveTo(X(p), Y(p)) : g.lineTo(X(p), Y(p)); first = false; }
       g.stroke();
     };
-    line(0, route.length, '#3c5a47', 7);
-    if (s != null) { line(0, s, '#56705f', 4); line(s, s + 400, '#ff7a1a', 7); }
+    line(0, route.length, 'rgba(0,0,0,0.55)', 10);
+    line(0, route.length, settings.mapStyle === 'sat' ? '#d9e3dc' : '#3c5a47', 6);
+    if (s != null) { line(0, s, '#7d8f83', 4); line(s, s + 400, '#ff7a1a', 7); }
     else line(0, route.length, '#c86a2a', 4);
     // your recent GPS trail
     if (trail.length > 1) { g.strokeStyle = '#7fb8ff88'; g.lineWidth = 2; g.beginPath(); trail.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.stroke(); }
@@ -347,12 +449,13 @@
       g.setLineDash([6, 6]); g.strokeStyle = '#e5483b'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(me), Y(me)); g.lineTo(X(guide.nearest), Y(guide.nearest)); g.stroke(); g.setLineDash([]);
     }
     if (me) {
-      if (lastFix.accuracy) { g.beginPath(); g.arc(X(me), Y(me), Math.max(6, lastFix.accuracy * (mapMode === 'track' ? Math.min(w, h) / 220 : 0.2)), 0, 7); g.fillStyle = '#7fb8ff22'; g.fill(); }
+      if (lastFix.accuracy) { g.beginPath(); g.arc(X(me), Y(me), Math.max(6, lastFix.accuracy / mpp), 0, 7); g.fillStyle = 'rgba(127,184,255,0.22)'; g.fill(); }
+      dot(g, X(me), Y(me), 15, '#1366d6');
       g.fillStyle = '#ffffff';
       const hd = guide && guide.heading != null ? guide.heading : rot;
-      arrowAt(g, me, hd, X, Y, 13, mapMode === 'track' ? rot : 0);
-      g.strokeStyle = '#1366d6'; g.lineWidth = 2;
+      arrowAt(g, me, hd, X, Y, 10, mapMode === 'track' ? rot : 0);
     }
+    drawAttrib(g, w, h, 0);
   }
 
   /* ---------------- marking spots ---------------- */
@@ -416,5 +519,12 @@
   renderSaved();
   const last = LS.get('last', null);
   if (last) { const p = LS.get('trail.' + last, null); if (p) openParsed(p, false, true); }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded && !guide) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  $('saveMap').hidden = settings.mapStyle !== 'sat';
+  $('saveMap').onclick = saveMapOffline;
 })();

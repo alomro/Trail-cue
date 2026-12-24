@@ -15,6 +15,7 @@ It is plain HTML and JavaScript with no build step and no server code, so it can
 - **Cues** lets you rename, move, retype or delete any cue. Edits are saved on the phone per trail and direction.
 - **Save GPX with cues** exports the trail with your cues as waypoints, to keep or share.
 - **Preview ride** plays the trail at home with a pretend rider so you can hear the cues. "Wander off" shows the off-route warning.
+- Shows satellite imagery under the trail (USGS The National Map orthoimagery, a free public-domain US government service). The imagery needs a signal; **Save map for offline** stores it on the phone for one trail. The trail line, cues and voice work without a signal either way. Settings › Map switches to the plain dark map.
 - Works offline after the first visit, and can be added to the Home Screen.
 
 A sample, `samples/memorial-park-easy-loop.gpx`, is the 2.3 mile Memorial Park (Houston) easy loop: Red, Purple, RC Connector and Aqua, turning back before Roller Coaster East.
