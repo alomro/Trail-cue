@@ -66,10 +66,10 @@
     r.readAsText(f);
     e.target.value = '';
   });
-  $('sample').onclick = () => {
-    fetch('samples/memorial-park-easy-loop.gpx').then(r => { if (!r.ok) throw new Error('The sample could not load.'); return r.text(); })
+  document.querySelectorAll('.btn.sample').forEach(b => b.onclick = () => {
+    fetch(b.dataset.gpx).then(r => { if (!r.ok) throw new Error('The sample could not load.'); return r.text(); })
       .then(x => openParsed(T.parseGpx(x), true)).catch(e => showErr(e.message));
-  };
+  });
 
   function openParsed(p, save, quiet) {
     showErr('');

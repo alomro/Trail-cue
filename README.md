@@ -20,6 +20,8 @@ It is plain HTML and JavaScript with no build step and no server code, so it can
 
 A sample, `samples/memorial-park-easy-loop.gpx`, is the 2.3 mile Memorial Park (Houston) easy loop: Red, Purple, RC Connector and Aqua, turning back before Roller Coaster East.
 
+`samples/brazos-river-park.gpx` is a 4.8 mile ride at Brazos River Park in Sugar Land, with Tower Loop and Missing Link marked (names matched from Trailforks trailhead points).
+
 ## On the trail (iPhone)
 
 1. Open the site in Safari, tap **Start ride**, and allow location (Precise Location on).
