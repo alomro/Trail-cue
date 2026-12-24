@@ -79,5 +79,19 @@ const rte = '<gpx><rte>' + parsed.track.slice(0, 60).map(p => `<rtept lat="${p.l
 const rr = T.buildRoute(T.parseGpx(rte));
 ok(rr.length > 500, 'rtept-only GPX parses');
 
+// way back to the trailhead
+const at = d => route.xyAt(d);
+const r600 = T.returnRoute(route, at(600), cues, route.bearingAt(600));
+ok(Math.abs(r600.length - 600) < 30 && !r600.ahead && r600.turnAround, 'from 600 m: ride back 600 m, turn around (' + r600.length.toFixed(0) + ')');
+const r2000 = T.returnRoute(route, at(2000), cues, route.bearingAt(2000));
+ok(r2000.length < 1500, 'from 2000 m on the out-and-back: uses the shorter overlapping way (' + r2000.length.toFixed(0) + ' m)');
+const r3300 = T.returnRoute(route, at(3300), cues, route.bearingAt(3300));
+ok(r3300.ahead && Math.abs(r3300.length - (route.length - 3300)) < 30 && !r3300.turnAround, 'from 3300 m: keep going ahead to finish the loop (' + r3300.length.toFixed(0) + ')');
+const home = ride(r2000.route, r2000.cues);
+ok(home.g.finished && !home.states.includes('off'), 'riding the way back reaches the trailhead');
+console.log('  way back from 2000 m:', r2000.cues.map(c => Math.round(c.d) + ' ' + c.text).join(' | '));
+const th = T.toTrailhead(route, { x: route.pts[0].x + 300, y: route.pts[0].y });
+ok(Math.abs(th.dist - 300) < 1 && T.compass(th.bearing) === 'west', 'straight-line trailhead: 300 m west');
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

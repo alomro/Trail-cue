@@ -176,7 +176,108 @@
   $('stop').onclick = () => endRide();
   $('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute'; if (muted && speechOk) speechSynthesis.cancel(); };
 
+  /* ---------------- help: way back, 911, location ---------------- */
+  let home = null;
+  $('helpBtn').onclick = () => { $('goHome').textContent = home ? 'Stop guiding back' : 'Guide me back to the trailhead'; if (lastFix) updateLocation(lastFix); $('help').hidden = false; };
+  $('helpX').onclick = () => { $('help').hidden = true; };
+  $('homeStop').onclick = () => stopHome();
+  $('goHome').onclick = () => { $('help').hidden = true; if (home) stopHome(); else startHome(); };
+
+  function updateLocation(fix) {
+    if (!fix) return;
+    const u = settings.units;
+    $('locText').textContent = fix.lat.toFixed(5) + ', ' + fix.lon.toFixed(5);
+    const base = home && home.orig ? home.orig.route : route;
+    let more = 'Accurate to about ' + T.fmtDist(fix.accuracy || 0, u) + '.';
+    if (base) { const th = T.toTrailhead(base, base.toXY(fix.lat, fix.lon)); more += ' ' + T.fmtDist(th.dist, u) + ' ' + T.compass(th.bearing + 180) + ' of the trailhead in a straight line.'; }
+    $('locMore').textContent = more;
+  }
+  const locMessage = () => lastFix ? 'My location: ' + lastFix.lat.toFixed(5) + ', ' + lastFix.lon.toFixed(5) + ' (accurate to about ' + T.fmtDist(lastFix.accuracy || 0, settings.units) + '). ' + $('locMore').textContent.replace(/^Accurate[^.]*\.\s*/, '') : '';
+  $('locCopy').onclick = () => {
+    if (!lastFix) { toast('Waiting for GPS.'); return; }
+    const t = locMessage();
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied. Paste it in a text or read it out.')).catch(() => toast('Hold your finger on the numbers to copy them.'));
+  };
+  $('locShare').onclick = () => {
+    if (!lastFix) { toast('Waiting for GPS.'); return; }
+    if (navigator.share) navigator.share({ text: locMessage() }).catch(() => {});
+    else toast('Sharing is not available here. Use Copy instead.');
+  };
+
+  function startHome() {
+    if (!lastFix) { toast('Waiting for GPS. Try again in a moment.'); return; }
+    const p = route.toXY(lastFix.lat, lastFix.lon);
+    const near = route.project(p);
+    home = { orig: { route, cues, guide, simD: sim ? sim.d : 0 } };
+    if (near && near.dist <= settings.off) toTrail(p, true);
+    else { toDirect(); directFix(lastFix); }
+    $('homeBar').hidden = false;
+  }
+  // follow the trail back: swap in the way back as the route being guided
+  function toTrail(p, announce) {
+    const o = home.orig;
+    const r = T.returnRoute(o.route, p, o.cues, o.guide.heading);
+    if (!r) { toDirect(); return; }
+    home.mode = 'trail'; home.offSince = null;
+    route = r.route; cues = r.cues; trail = [];
+    guide = new T.Guide(route, cues, gOpts());
+    guide.heading = o.guide.heading;
+    if (sim) { sim.d = 0; sim.wander = false; sim.wanderOff = 0; $('simWander').textContent = 'Wander off'; }
+    $('homeText').textContent = 'Back to the trailhead: ' + T.fmtDist(r.length, settings.units) + ' on the trail';
+    $('cArrow').style.transform = '';
+    if (announce !== false) say('Guiding you back to the trailhead. ' + T.spokenDist(r.length, settings.units) + ' along the trail.' + (r.turnAround ? '' : r.ahead ? ' Keep going ahead, it is shorter.' : ''), 3);
+    if (lastFix) { const ev = guide.update(lastFix); lastEv = ev; ev.say.filter(x => !/^On the route/.test(x.text)).forEach(x => say(x.text, x.pri)); render(ev, lastFix); }
+  }
+  function toDirect() {
+    const o = home.orig;
+    route = o.route; cues = o.cues; guide = o.guide; trail = [];
+    home.mode = 'direct'; home.lastSay = 0;
+    say('You are away from the trail. I will point you to the trailhead.', 3);
+  }
+  function directFix(fix) {
+    const u = settings.units, R = home.orig.route;
+    const p = R.toXY(fix.lat, fix.lon);
+    if (home.prev && Math.hypot(p.x - home.prev.x, p.y - home.prev.y) >= 8) { home.heading = Math.atan2(p.x - home.prev.x, p.y - home.prev.y) * 180 / Math.PI; home.prev = p; }
+    if (!home.prev) home.prev = p;
+    const near = R.project(p);
+    // close to the trail again: follow it back
+    if (near && near.dist <= settings.off * 0.8 && (fix.accuracy == null || fix.accuracy <= 30)) { toTrail(p); return; }
+    const th = T.toTrailhead(R, p);
+    const hd = home.heading != null ? home.heading : (guide && guide.heading);
+    const rel = hd != null ? T.norm180(th.bearing - hd) : null;
+    const side = rel != null ? T.clockSide(rel) : null;
+    $('cArrow').textContent = '↑';
+    $('cArrow').style.transform = 'rotate(' + Math.round(rel != null ? rel : th.bearing) + 'deg)';
+    $('cueBox').classList.remove('now');
+    $('cDist').textContent = T.fmtDist(th.dist, u);
+    $('cText').textContent = 'Trailhead to the ' + T.compass(th.bearing) + (side ? ', ' + side : '');
+    $('cNote').textContent = (near ? 'Nearest trail: ' + T.fmtDist(near.dist, u) + (hd != null ? ' ' + T.clockSide(T.norm180(Math.atan2(near.x - p.x, near.y - p.y) * 180 / Math.PI - hd)) : '') + '. ' : '') + (rel == null ? 'Arrow points by compass until you start moving.' : 'Straight line. Use trails where you can.');
+    $('homeText').textContent = 'Back to the trailhead: ' + T.fmtDist(th.dist, u) + ' straight line';
+    if (th.dist < 25) { if (!home.arrived) { home.arrived = true; say('You are at the trailhead.', 3); } }
+    else if (fix.t - (home.lastSay || 0) > 45000) {
+      home.lastSay = fix.t;
+      say('The trailhead is ' + T.spokenDist(th.dist, u) + ' to the ' + T.compass(th.bearing) + (side ? ', ' + side : '') + '.', 2);
+    }
+    banner(near ? 'Off the trail. The nearest trail is ' + T.fmtDist(near.dist, u) + ' away.' : '', 'warn');
+    lastEv = { s: null, state: 'off' };
+    $('sGps').textContent = fix.accuracy == null ? '–' : '±' + T.fmtDist(fix.accuracy, u).replace(' ', '');
+    drawMap();
+  }
+  function stopHome() {
+    if (!home) return;
+    const o = home.orig;
+    route = o.route; cues = o.cues; guide = o.guide; trail = [];
+    if (sim) sim.d = o.simD;
+    home = null;
+    $('homeBar').hidden = true;
+    $('cArrow').style.transform = '';
+    say('Back to the planned ride.', 2);
+    if (lastFix) onFix(lastFix);
+  }
+
   function endRide() {
+    if (home) { const o = home.orig; route = o.route; cues = o.cues; guide = o.guide; home = null; $('homeBar').hidden = true; $('cArrow').style.transform = ''; }
+    $('help').hidden = true;
     if (watchId != null) navigator.geolocation.clearWatch(watchId);
     watchId = null;
     if (sim) { clearInterval(sim.timer); sim = null; }
@@ -223,7 +324,14 @@
   function onFix(fix) {
     if (!guide) return;
     lastFix = fix;
+    updateLocation(fix);
+    if (home && home.mode === 'direct') { directFix(fix); return; }
     const ev = guide.update(fix);
+    if (home && home.mode === 'trail') {
+      // lost the trail on the way back: point straight at the trailhead instead
+      if (ev.state === 'off') { home.offSince = home.offSince || fix.t; if (fix.t - home.offSince > 20000) { toDirect(); directFix(fix); return; } }
+      else home.offSince = null;
+    }
     lastEv = ev;
     if (!fix.accuracy || fix.accuracy <= 50) { trail.push(route.toXY(fix.lat, fix.lon)); if (trail.length > 400) trail.shift(); }
     for (const s of ev.say) say(s.text, s.pri);
@@ -244,7 +352,7 @@
 
     if (ev.s != null) {
       const n = ev.next;
-      if (ev.finished && (!n || n.kind === 'finish')) { setCue('✓', T.isLoop(route) ? 'Loop done' : 'Done', T.fmtDist(route.length, u) + ' ridden', ''); $('cueBox').classList.add('now'); }
+      if (ev.finished && (!n || n.kind === 'finish')) { setCue('✓', home ? 'Trailhead' : T.isLoop(route) ? 'Loop done' : 'Done', home ? 'You are back at the trailhead' : T.fmtDist(route.length, u) + ' ridden', ''); $('cueBox').classList.add('now'); }
       else if (n) {
         const K = T.KINDS[n.kind] || T.KINDS.note;
         const close = ev.nextDist <= settings.far * 0.34;
@@ -407,7 +515,7 @@
     const ev = lastEv, s = ev && ev.s != null ? ev.s : null;
     const me = lastFix ? route.toXY(lastFix.lat, lastFix.lon) : null;
     let X, Y, rot = 0, box, mpp;
-    if (mapMode === 'track' && (me || s != null)) {
+    if (mapMode === 'track' && (me || s != null) && !(home && home.mode === 'direct')) {
       const c = me || route.xyAt(s);
       rot = s != null ? route.bearingAt(s, 20) : 0;
       const sc = Math.min(w, h) / 220; // about 220 m across
@@ -419,6 +527,7 @@
       box = { minX: c.x - r, maxX: c.x + r, minY: c.y - r, maxY: c.y + r }; mpp = 1 / sc;
     } else {
       const xs = route.pts.map(p => p.x), ys = route.pts.map(p => p.y);
+      if (me) { xs.push(me.x); ys.push(me.y); }
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
       const sc = Math.min((w - 40) / ((maxX - minX) || 1), (h - 40) / ((maxY - minY) || 1));
       const ox = (w - (maxX - minX) * sc) / 2, oy = (h - (maxY - minY) * sc) / 2;
@@ -454,6 +563,11 @@
       g.fillStyle = '#ffffff';
       const hd = guide && guide.heading != null ? guide.heading : rot;
       arrowAt(g, me, hd, X, Y, 10, mapMode === 'track' ? rot : 0);
+    }
+    const start = route.pts[0];
+    dot(g, X(start), Y(start), home ? 11 : 7, '#2fb35a');
+    if (home && home.mode === 'direct' && me) {
+      g.setLineDash([8, 7]); g.strokeStyle = '#2fb35a'; g.lineWidth = 4; g.beginPath(); g.moveTo(X(me), Y(me)); g.lineTo(X(start), Y(start)); g.stroke(); g.setLineDash([]);
     }
     drawAttrib(g, w, h, 0);
   }

@@ -80,6 +80,7 @@
       <li>Tap <b>Start ride</b> and allow location. Keep the screen on: Safari stops GPS when the phone locks. The app asks the phone to stay awake, and you can also set Auto-Lock to Never in Settings for the ride.</li>
       <li>Turn the volume up. The voice speaks each turn twice: a warning ahead, then when you reach it.</li>
       <li>Tap <b>Mark</b> during a ride to save a spot (roots, a fork, a steep drop). It becomes a cue next time.</li>
+      <li>Tap <b>Help</b> during a ride to be guided back to the trailhead, call 911, or see your exact location to read out. These work without a signal, except the call itself.</li>
       <li>Use <b>Cues</b> to rename, move or delete cues for any trail. Changes stay on this phone.</li>
       <li>The satellite map needs a signal. Tap <b>Save map for offline</b> at home on Wi-Fi to keep it for that trail. The trail line, cues and voice always work without a signal.</li>
       <li>Get a GPX from Strava (an activity or route, Export GPX on strava.com), Trailforks or AllTrails, then save it to Files and open it here.</li>
@@ -98,6 +99,7 @@
       <div id="cNote" class="note"></div>
     </div>
   </div>
+  <div id="homeBar" class="homeBar" hidden><span id="homeText">Guiding you back to the trailhead</span><button id="homeStop" class="btn small ghost">Stop</button></div>
   <div id="banner" class="banner" hidden></div>
   <div class="mapWrap">
     <canvas id="map" aria-label="Map around you"></canvas>
@@ -116,7 +118,8 @@
   <div class="bar">
     <button id="mark" class="btn">Mark</button>
     <button id="mute" class="btn">Mute</button>
-    <button id="stop" class="btn danger">End ride</button>
+    <button id="helpBtn" class="btn help">Help</button>
+    <button id="stop" class="btn danger">End</button>
   </div>
 </main>
 
@@ -150,6 +153,26 @@
       <button data-k="note" data-t="">Other…</button>
     </div>
     <button id="sheetX" class="btn ghost wide">Cancel</button>
+  </div>
+</div>
+
+<!-- ============ HELP SHEET ============ -->
+<div id="help" class="sheet" hidden role="dialog" aria-labelledby="helpTitle">
+  <div class="sheetIn">
+    <h3 id="helpTitle">Help</h3>
+    <button id="goHome" class="btn go wide">Guide me back to the trailhead</button>
+    <a id="call911" class="btn danger wide" href="tel:911">Call 911</a>
+    <div class="loc">
+      <div class="muted small">Your location to read to responders</div>
+      <div id="locText" class="locText">Waiting for GPS…</div>
+      <div id="locMore" class="muted small"></div>
+      <div class="row wrap">
+        <button id="locCopy" class="btn small">Copy</button>
+        <button id="locShare" class="btn small">Share…</button>
+      </div>
+    </div>
+    <p class="muted small">Trail Cue is a guide, not a substitute for calling for help. GPS and the way back work without a signal, but a 911 call needs some cell coverage. In many areas you can text 911 if you can't call.</p>
+    <button id="helpX" class="btn ghost wide">Close</button>
   </div>
 </div>
 

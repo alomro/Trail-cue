@@ -530,5 +530,52 @@
     for (const c of this.cues) { c.passed = c.saidFar = c.saidNear = false; }
   };
 
-  return { parseGpx, toGpx, buildRoute, makeCues, autoCues, waypointCues, Guide, KINDS, TURN_KINDS, FLIP, fmtDist, spokenDist, haversine, kindFromText, isLoop, FT };
+  /* ---------------- way back to the trailhead ---------------- */
+  // Shortest way back to the start along the trail from where you are (p in route metres).
+  // Looks at every pass of the route through this spot, and on a loop also forward to the finish.
+  function returnRoute(route, p, cues, heading) {
+    let passes = route.passes(p, 20);
+    if (!passes.length) { const m = route.project(p); if (!m) return null; passes = [{ d: m.d }]; }
+    const loop = isLoop(route);
+    let best = null;
+    for (const h of passes) {
+      const m = route.project(p, h.d - 15, h.d + 15) || { d: h.d };
+      if (!best || m.d < best.len) best = { d: m.d, fwd: false, len: m.d };
+      if (loop && route.length - m.d < best.len) best = { d: m.d, fwd: true, len: route.length - m.d };
+    }
+    const s = best.d, cur = route.xyAt(s);
+    let pts = route.pts.filter(q => best.fwd ? q.d > s + 1 : q.d < s - 1).map(q => ({ x: q.x, y: q.y }));
+    pts = best.fwd ? [cur].concat(pts) : pts.concat([cur]).reverse();
+    if (pts.length < 2) pts = [cur, route.xyAt(0)];
+    const track = pts.map(q => { const ll = route.toLL(q.x, q.y); return { lat: ll.lat, lon: ll.lon, ele: null }; });
+    const r2 = buildRoute({ name: 'Back to the trailhead', track, waypoints: [] });
+    const keep = [];
+    for (const c of cues || []) {
+      if (c.kind === 'finish' || c.kind === 'start') continue;
+      if (best.fwd && c.d > s + 5) keep.push({ ...c, d: c.d - s });
+      // riding a stretch backward: left and right swap, and trail names may no longer fit
+      if (!best.fwd && c.d < s - 5 && c.kind !== 'uturn') {
+        if (TURN_KINDS.includes(c.kind)) { const k = FLIP[c.kind] || c.kind; keep.push({ d: s - c.d, kind: k, text: KINDS[k].word, auto: true }); }
+        else keep.push({ ...c, d: s - c.d });
+      }
+    }
+    const auto = autoCues(r2, 'medium').filter(a => !keep.some(k => Math.abs(k.d - a.d) < 50));
+    const out = keep.concat(auto).filter(c => c.d < r2.length - 20).sort((a, b) => a.d - b.d);
+    // tell the rider to turn around if they are heading the other way
+    let turnAround = false;
+    if (heading != null) turnAround = Math.abs(norm180(heading - r2.bearingAt(Math.min(15, r2.length / 2), 10))) > 110;
+    if (turnAround) out.unshift({ d: 0, kind: 'uturn', text: 'Turn around', auto: true });
+    out.push({ d: r2.length, kind: 'finish', text: 'You are back at the trailhead', auto: true });
+    return { route: r2, cues: out, length: r2.length, ahead: best.fwd, turnAround };
+  }
+
+  // Straight-line distance and compass bearing from p to the trailhead (route start), in route metres.
+  function toTrailhead(route, p) {
+    const s = route.pts[0];
+    return { dist: Math.hypot(s.x - p.x, s.y - p.y), bearing: bearingXY(p, s) };
+  }
+  const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+  const compass = b => COMPASS[Math.round(((b % 360) + 360) % 360 / 45) % 8];
+
+  return { returnRoute, toTrailhead, compass, clockSide, norm180, parseGpx, toGpx, buildRoute, makeCues, autoCues, waypointCues, Guide, KINDS, TURN_KINDS, FLIP, fmtDist, spokenDist, haversine, kindFromText, isLoop, FT };
 });
