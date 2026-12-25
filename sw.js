@@ -1,8 +1,8 @@
 // Keeps the app working with a weak signal on the trail: saved files first, refreshed in the background.
-const CACHE = 'trail-cue-v5';
+const CACHE = 'trail-cue-v6';
 const TILES = 'trail-cue-tiles';
 const TILE_HOST = 'basemap.nationalmap.gov';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-512.png', 'samples/memorial-park-easy-loop.gpx', 'samples/brazos-river-park.gpx'];
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'conditions.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-512.png', 'samples/memorial-park-easy-loop.gpx', 'samples/brazos-river-park.gpx'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

@@ -92,3 +92,15 @@ a.btn{text-decoration:none}
 .homeBar[hidden]{display:none}
 .homeBar .btn{color:#04140a;border-color:#04140a66;min-height:36px}
 .arrow{transition:transform .3s}
+
+.cond{background:#0f1a14;border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 12px;font-size:15px}
+.cond h3{font-size:17px;margin:0 0 6px}
+.cond .big{font:700 26px -apple-system,sans-serif;margin-right:6px}
+.cond .row{gap:8px;margin:4px 0;flex-wrap:wrap}
+.cond .hr{display:inline-block;background:#17271e;border-radius:8px;padding:4px 8px;font-size:14px}
+.cond .warn{color:#211a00;background:var(--warn);border-radius:8px;padding:6px 8px;margin:6px 0;font-weight:600}
+.cond .alert{color:#fff;background:var(--bad);border-radius:8px;padding:6px 8px;margin:6px 0;font-weight:600}
+.cond a{color:#ffb37a;font-weight:600}
+.cond small{display:block;color:var(--soft);margin-top:6px}
+.chip.wx{top:auto;right:auto;left:10px;bottom:24px;max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.wx[hidden]{display:none}

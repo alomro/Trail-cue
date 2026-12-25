@@ -43,6 +43,7 @@
       <button id="delRoute" class="btn small ghost" title="Remove from this phone">Remove</button>
     </div>
     <canvas id="preview" class="preview" aria-label="Map of the trail"></canvas>
+    <div id="cond" class="cond" aria-live="polite"></div>
     <div class="opts">
       <label class="opt"><span>Direction</span>
         <select id="dir"><option value="fwd">As recorded</option><option value="rev">Reversed</option></select></label>
@@ -82,6 +83,7 @@
       <li>Turn the volume up. The voice speaks each turn twice: a warning ahead, then when you reach it.</li>
       <li>Tap <b>Mark</b> during a ride to save a spot (roots, a fork, a steep drop). It becomes a cue next time.</li>
       <li>Tap <b>Help</b> during a ride to be guided back to the trailhead, call 911, or see your exact location to read out. These work without a signal, except the call itself.</li>
+      <li>Weather and the park's trail status show under the trail map before you ride, and at the bottom of the map during a ride. They need a signal; the cues, voice and Help work without one.</li>
       <li>Use <b>Cues</b> to rename, move or delete cues for any trail. Changes stay on this phone.</li>
       <li>The satellite map needs a signal. Tap <b>Save map for offline</b> at home on Wi-Fi to keep it for that trail. The trail line, cues and voice always work without a signal.</li>
       <li>Get a GPX from Strava (an activity or route, Export GPX on strava.com), Trailforks or AllTrails, then save it to Files and open it here.</li>
@@ -105,6 +107,7 @@
   <div class="mapWrap">
     <canvas id="map" aria-label="Map around you"></canvas>
     <button id="mapMode" class="chip">Track up</button>
+    <button id="wxChip" class="chip wx" hidden></button>
     <div id="simCtl" class="simCtl" hidden>
       <button id="simSpeed" class="chip">Speed ×1</button>
       <button id="simWander" class="chip">Wander off</button>
@@ -180,6 +183,7 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="core.js"></script>
+<script src="conditions.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

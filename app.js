@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const T = window.TrailCore;
+  const C = window.TrailConditions;
   const $ = id => document.getElementById(id);
   const LS = {
     get(k, d) { try { const v = localStorage.getItem('tc.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -95,6 +96,7 @@
     $('cueCount').textContent = cues.length;
     $('sens').disabled = !!edited;
     drawPreview();
+    loadConditions();
   }
   ['dir', 'sens'].forEach(id => $(id).addEventListener('change', () => { LS.set('pref.' + routeId, { dir: $('dir').value, sens: $('sens').value }); rebuild(); }));
   $('delRoute').onclick = () => {
@@ -170,11 +172,98 @@
     keepAwake();
     if (simulated) startSim();
     else startGps();
+    loadConditions();
+    condTimer = setInterval(() => loadConditions(true), 15 * 60e3);
+    sunsetSaid = false; alertsSaid = new Set();
   }
   $('start').onclick = () => beginRide(false);
   $('sim').onclick = () => beginRide(true);
   $('stop').onclick = () => endRide();
   $('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute'; if (muted && speechOk) speechSynthesis.cancel(); };
+
+  /* ---------------- weather and trail status ---------------- */
+  // Weather: Open-Meteo (free, no key). Alerts: US National Weather Service. Trail status: links to each park's own source.
+  const cond = { key: null, at: 0, data: null, alerts: null, err: null, loading: false };
+  let condTimer = null, sunsetSaid = false, alertsSaid = new Set();
+  const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  function getJson(url, ms) {
+    const ac = 'AbortController' in window ? new AbortController() : null;
+    const t = setTimeout(() => ac && ac.abort(), ms);
+    return fetch(url, ac ? { signal: ac.signal, headers: { Accept: 'application/json, application/geo+json' } } : {})
+      .then(r => { clearTimeout(t); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+  async function loadConditions(force) {
+    if (!route) return;
+    const base = home && home.orig ? home.orig.route : route;
+    const s = base.at(0), key = routeId + '.' + settings.units;
+    if (!force && cond.key === key && Date.now() - cond.at < 10 * 60e3) { renderCond(); return; }
+    if (cond.key !== key) { cond.data = null; cond.alerts = null; cond.at = 0; }
+    cond.key = key; cond.loading = true; renderCond();
+    try {
+      let w;
+      try { w = await getJson(C.weatherUrl(s.lat, s.lon, settings.units), 12000); }
+      catch (e) { if (navigator.onLine === false || !/HTTP 4/.test(e.message)) throw e; w = await getJson(C.weatherUrl(s.lat, s.lon, settings.units, true), 12000); }
+      cond.data = C.summarize(w, Date.now(), settings.units); cond.at = Date.now(); cond.err = null;
+      LS.set('wx.' + key, { w, at: cond.at });
+    } catch (e) {
+      cond.err = navigator.onLine === false ? 'offline' : 'failed';
+      const old = LS.get('wx.' + key, null);
+      if (old && !cond.data) { cond.data = C.summarize(old.w, Date.now(), settings.units); cond.at = old.at; }
+    }
+    try { cond.alerts = C.summarizeAlerts(await getJson(C.alertsUrl(s.lat, s.lon), 12000)); }
+    catch (e) { if (!cond.alerts) cond.alerts = null; }
+    cond.loading = false;
+    renderCond();
+  }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function renderCond() {
+    const box = $('cond'); box.textContent = '';
+    if (!route) return;
+    const base = home && home.orig ? home.orig.route : route;
+    const s = base.at(0), src = C.statusSource(s.lat, s.lon, parsed && parsed.name);
+    box.append(el('h3', null, 'Conditions at the trailhead'));
+    const d = cond.data;
+    if (d) {
+      const now = el('div');
+      now.append(el('span', 'big', d.now.temp), document.createTextNode(d.now.text + (d.now.feels ? ' · feels like ' + d.now.feels : '') + ' · wind ' + d.now.wind + (d.now.gust ? ', gusts ' + d.now.gust : '')));
+      box.append(now);
+      if (d.next.length) {
+        const r = el('div', 'row'); r.style.display = 'flex';
+        d.next.forEach(x => r.append(el('span', 'hr', fmtTime(x.t) + ' ' + x.temp + (x.prob != null ? ' · ' + x.prob + '% rain' : ''))));
+        box.append(r);
+      }
+      box.append(el('div', null, 'Rain in the last 48 hours: ' + d.rain48Text + (d.sunset ? ' · Sunset ' + fmtTime(d.sunset) : '')));
+      d.warnings.forEach(w => box.append(el('div', 'warn', w)));
+    } else if (cond.loading) box.append(el('div', null, 'Loading the weather…'));
+    if (cond.alerts) cond.alerts.forEach(a => box.append(el('div', 'alert', 'National Weather Service: ' + a.event + (a.ends ? ' until ' + fmtTime(a.ends) : ''))));
+    if (cond.err) box.append(el('div', 'warn', (cond.err === 'offline' ? 'No signal, so the weather could not load.' : 'The weather could not load right now.') +
+      (d ? ' Showing what was checked at ' + fmtTime(cond.at) + '.' : '') + ' The cues, voice and Help still work.'));
+    const st = el('div'); st.style.marginTop = '8px';
+    if (src) {
+      st.append(document.createTextNode('Trail status: '));
+      const a = el('a', null, src.source); a.href = src.url; a.target = '_blank'; a.rel = 'noopener';
+      st.append(a, document.createTextNode(src.official ? '' : ' (not official)'));
+      if (src.note) st.append(el('small', null, src.note));
+    } else st.textContent = 'No trail status source is known for this trail. Check the park or Trailforks before you ride.';
+    box.append(st);
+    box.append(el('small', null, 'Weather from Open-Meteo' + (cond.at ? ', checked ' + fmtTime(cond.at) : '') + '. Alerts from the National Weather Service.'));
+    // ride screen chip
+    const chip = $('wxChip');
+    if (d) {
+      chip.hidden = false;
+      chip.textContent = d.now.temp + ' · ' + d.next.reduce((m, x) => Math.max(m, x.prob || 0), 0) + '% rain' + (d.sunset ? ' · sunset ' + fmtTime(d.sunset) : '') + (cond.err ? ' · offline' : '');
+    } else chip.hidden = true;
+  }
+  $('wxChip').onclick = () => {
+    const d = cond.data; if (!d) return;
+    toast(d.now.text + ', ' + d.now.temp + ', wind ' + d.now.wind + '. ' + (d.warnings[0] || 'No weather warnings.') + (cond.err ? ' Checked at ' + fmtTime(cond.at) + '.' : ''));
+  };
+  // spoken heads-ups during a ride
+  function rideTimeChecks() {
+    const d = cond.data, now = Date.now();
+    if (d && d.sunset && !sunsetSaid && d.sunset - now < 30 * 60e3 && d.sunset - now > 0) { sunsetSaid = true; say('Sunset in ' + Math.max(1, Math.round((d.sunset - now) / 60e3)) + ' minutes.', 2); }
+    if (cond.alerts) cond.alerts.forEach(a => { if (!alertsSaid.has(a.event)) { alertsSaid.add(a.event); say('Weather alert: ' + a.event + '.', 2); } });
+  }
 
   /* ---------------- help: way back, 911, location ---------------- */
   let home = null;
@@ -281,6 +370,7 @@
     if (watchId != null) navigator.geolocation.clearWatch(watchId);
     watchId = null;
     if (sim) { clearInterval(sim.timer); sim = null; }
+    clearInterval(condTimer); condTimer = null;
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     if (speechOk) speechSynthesis.cancel();
     show('setup');
@@ -324,6 +414,7 @@
   function onFix(fix) {
     if (!guide) return;
     lastFix = fix;
+    rideTimeChecks();
     updateLocation(fix);
     if (home && home.mode === 'direct') { directFix(fix); return; }
     const ev = guide.update(fix);

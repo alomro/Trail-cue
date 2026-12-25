@@ -93,5 +93,25 @@ console.log('  way back from 2000 m:', r2000.cues.map(c => Math.round(c.d) + ' '
 const th = T.toTrailhead(route, { x: route.pts[0].x + 300, y: route.pts[0].y });
 ok(Math.abs(th.dist - 300) < 1 && T.compass(th.bearing) === 'west', 'straight-line trailhead: 300 m west');
 
+// weather summary from an Open-Meteo style answer
+const W = require('../conditions.js');
+const now = Date.UTC(2026, 11, 25, 16, 30) ; // 10:30 AM Houston
+const hrs = [], base = Date.UTC(2026, 11, 23, 0, 0) / 1000;
+for (let i = 0; i < 96; i++) hrs.push(base + i * 3600);
+const pick = (f) => hrs.map(f);
+const wx = { current: { time: now / 1000, temperature_2m: 58.6, apparent_temperature: 56.1, weather_code: 2, wind_speed_10m: 6.2, wind_gusts_10m: 13 },
+  hourly: { time: hrs, temperature_2m: pick(() => 60), apparent_temperature: pick(() => 58), precipitation: pick((t) => t * 1000 > now - 30 * 3600e3 && t * 1000 < now - 20 * 3600e3 ? 0.05 : 0),
+    precipitation_probability: pick((t) => t * 1000 > now ? 20 : 0), weather_code: pick(() => 2), wind_speed_10m: pick(() => 6), wind_gusts_10m: pick(() => 14) },
+  daily: { sunrise: [base, base + 86400, base + 2 * 86400, base + 3 * 86400].map(x => x + 13 * 3600), sunset: [base, base + 86400, base + 2 * 86400, base + 3 * 86400].map(x => x + 23.5 * 3600) } };
+const sm = W.summarize(wx, now, 'imperial');
+ok(sm.now.temp === '59°F' && sm.next.length === 3 && sm.rainChance === 20, 'weather now and next 3 hours: ' + sm.now.temp + ', ' + sm.rainChance + '% rain');
+ok(Math.abs(sm.rain48 - 0.45) < 0.06 && sm.warnings.some(w => /muddy/.test(w)), 'rain in last 48 h flagged: ' + sm.rain48Text);
+ok(sm.sunset === (base + 2 * 86400 + 23.5 * 3600) * 1000, 'sunset today');
+ok(W.statusSource(29.763, -95.4415, 'x').source.includes('Memorial Park Conservancy'), 'Memorial Park status source');
+ok(W.statusSource(29.568, -95.6668, 'x').official === false, 'Brazos River Park uses rider reports, marked not official');
+ok(W.statusSource(30.0, -97.0, 'Rocky Hill Ranch Loop').url.includes('rockyhillranch'), 'Rocky Hill by name');
+ok(W.statusSource(35, -100, 'Somewhere') === null, 'unknown trail: no status made up');
+ok(W.summarizeAlerts({ features: [{ properties: { event: 'Flood Watch', ends: '2026-12-25T18:00:00-06:00' } }] })[0].event === 'Flood Watch', 'alerts parsed');
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
