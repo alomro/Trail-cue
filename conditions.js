@@ -14,6 +14,12 @@
     { name: 'Brazos River Park', lat: 29.566, lon: -95.66, km: 3,
       source: 'Rider reports on Trailforks (Tower Loop)', url: 'https://www.trailforks.com/trails/tower-loop-85115/', official: false,
       note: 'The City of Sugar Land does not post a trail status. Sugar Land Parks: 281-275-2825.' },
+    { name: 'Cypresswood Trails (Collins Park, Spring)', lat: 30.0104, lon: -95.5081, km: 2.5,
+      source: 'Trailforks status for Cypresswood', url: 'https://www.trailforks.com/region/cypress-wood/status/', official: false,
+      note: 'Mostly rider reports; GHORBA, the trail volunteers, posts closures there. Swamp Loop and Dry Creek are closed, and flood-control construction near T.C. Jester closes part of the trail (Nov 2026).' },
+    { name: 'Cypress Creek trails (Spring)', lat: 29.9863, lon: -95.5768, km: 2.5,
+      source: 'Trailforks reports for Cypress Creek', url: 'https://www.trailforks.com/region/cypress-creek-19554/', official: false,
+      note: 'Rider reports. Harris County owns the land and GHORBA builds and looks after the trails; neither posts a separate status page.' },
     { name: 'Rocky Hill Ranch', match: /rocky\s*hill/i,
       source: 'Rocky Hill Ranch website', url: 'https://www.rockyhillranch.com/', official: true,
       note: 'Privately run; check the ranch before driving out.' }

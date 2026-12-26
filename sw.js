@@ -1,5 +1,5 @@
 // Keeps the app working with a weak signal on the trail: saved files first, refreshed in the background.
-const CACHE = 'trail-cue-v6';
+const CACHE = 'trail-cue-v7';
 const TILES = 'trail-cue-tiles';
 const TILE_HOST = 'basemap.nationalmap.gov';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'conditions.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-512.png', 'samples/memorial-park-easy-loop.gpx', 'samples/brazos-river-park.gpx'];

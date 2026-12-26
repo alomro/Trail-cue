@@ -53,3 +53,5 @@ node tests/test.js
 Runs the cue logic on the sample with simulated GPS noise: every cue is spoken once, off-route and wrong-way warnings fire when they should, the reversed route works, and GPX export round-trips.
 
 GPX lines are only as good as the recording. Watch the trail, not the screen.
+
+Trail status links are built in for Memorial Park, Brazos River Park, Cypresswood (Collins Park), the Cypress Creek trails and Rocky Hill Ranch. Open any trail's GPX near one of them and the link shows under the map.
