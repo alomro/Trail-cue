@@ -112,6 +112,7 @@ ok(W.statusSource(29.568, -95.6668, 'x').official === false, 'Brazos River Park 
 ok(W.statusSource(30.0, -97.0, 'Rocky Hill Ranch Loop').url.includes('rockyhillranch'), 'Rocky Hill by name');
 ok(/Cypresswood/.test(W.statusSource(30.0115, -95.5067, 'x').source), 'Cypresswood status source at Collins Park');
 ok(/Cypress Creek/.test(W.statusSource(29.9863, -95.5768, 'x').source), 'Cypress Creek status source');
+ok(W.statusSource(30.551, -95.128, 'x').official === true, 'Double Lake uses the Forest Service alerts');
 ok(W.statusSource(35, -100, 'Somewhere') === null, 'unknown trail: no status made up');
 ok(W.summarizeAlerts({ features: [{ properties: { event: 'Flood Watch', ends: '2026-12-25T18:00:00-06:00' } }] })[0].event === 'Flood Watch', 'alerts parsed');
 

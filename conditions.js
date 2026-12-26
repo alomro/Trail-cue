@@ -20,6 +20,9 @@
     { name: 'Cypress Creek trails (Spring)', lat: 29.9863, lon: -95.5768, km: 2.5,
       source: 'Trailforks reports for Cypress Creek', url: 'https://www.trailforks.com/region/cypress-creek-19554/', official: false,
       note: 'Rider reports. Harris County owns the land, and GHORBA, the trail volunteers, look after the trails (ghorba.org has the trail page). Bridges and boardwalks get slick, and low spots stay muddy after rain.' },
+    { name: 'Double Lake (Sam Houston National Forest)', lat: 30.552, lon: -95.131, km: 6,
+      source: 'Forest Service alerts for the Texas national forests', url: 'https://www.fs.usda.gov/r08/texas/alerts', official: true,
+      note: 'Hunting land: deer season runs into early January, so wear bright orange. Trails can close after storms; the forest office is at 936-639-8501.' },
     { name: 'Rocky Hill Ranch', match: /rocky\s*hill/i,
       source: 'Rocky Hill Ranch website', url: 'https://www.rockyhillranch.com/', official: true,
       note: 'Privately run; check the ranch before driving out.' }
