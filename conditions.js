@@ -19,7 +19,7 @@
       note: 'Mostly rider reports; GHORBA, the trail volunteers, posts closures there. Swamp Loop and Dry Creek are closed, and flood-control construction near T.C. Jester closes part of the trail (Nov 2026).' },
     { name: 'Cypress Creek trails (Spring)', lat: 29.9863, lon: -95.5768, km: 2.5,
       source: 'Trailforks reports for Cypress Creek', url: 'https://www.trailforks.com/region/cypress-creek-19554/', official: false,
-      note: 'Rider reports. Harris County owns the land and GHORBA builds and looks after the trails; neither posts a separate status page.' },
+      note: 'Rider reports. Harris County owns the land, and GHORBA, the trail volunteers, look after the trails (ghorba.org has the trail page). Bridges and boardwalks get slick, and low spots stay muddy after rain.' },
     { name: 'Rocky Hill Ranch', match: /rocky\s*hill/i,
       source: 'Rocky Hill Ranch website', url: 'https://www.rockyhillranch.com/', official: true,
       note: 'Privately run; check the ranch before driving out.' }
